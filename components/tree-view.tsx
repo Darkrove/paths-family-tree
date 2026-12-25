@@ -1,13 +1,84 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { layoutTree, descendantsOf, type PersonNode, type RelEdge } from "@/lib/tree-layout";
 import { initials } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { ConfirmDialog, type ConfirmState } from "@/components/confirm-dialog";
 import { addPerson, updatePerson, deletePerson } from "@/app/actions";
 
 const GEN_COLORS = ["#ffeec2", "#f3d98b", "#7dd3c8", "#a78bfa", "#f9a8d4", "#93c5fd", "#86efac"];
+
+/** Full-card animated starfield: twinkling stars + drifting aurora glow. */
+function Starfield() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let w = 0, h = 0, raf = 0, t = 0;
+    type Star = { x: number; y: number; r: number; phase: number; speed: number; hue: number };
+    let stars: Star[] = [];
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      w = rect.width; h = rect.height;
+      canvas.width = Math.max(1, w * dpr); canvas.height = Math.max(1, h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const count = Math.round(Math.min(340, Math.max(140, (w * h) / 2600)));
+      stars = Array.from({ length: count }, (_, i) => ({
+        x: ((i * 137.508) % 1000) / 1000 * w + ((i * 53) % 37),
+        y: ((i * 89.31) % 1000) / 1000 * h + ((i * 29) % 31),
+        r: 0.5 + ((i * 7) % 10) / 6,
+        phase: (i * 0.618) % (Math.PI * 2),
+        speed: 0.4 + ((i * 13) % 10) / 9,
+        hue: i % 9,
+      }));
+    };
+    const draw = () => {
+      ctx.clearRect(0, 0, w, h);
+      // Nebula / aurora washes
+      const blobs: [number, number, number, string][] = [
+        [w * 0.22, h * 0.18, w * 0.55, "rgba(125,211,200,0.10)"],
+        [w * 0.82, h * 0.12, w * 0.5, "rgba(167,139,250,0.12)"],
+        [w * 0.5, h * 0.45, w * 0.62, "rgba(243,217,139,0.10)"],
+        [w * 0.65, h * 0.9, w * 0.55, "rgba(249,168,212,0.07)"],
+      ];
+      for (const [x, y, r, color] of blobs) {
+        const drift = reduced ? 0 : Math.sin(t * 0.00012 + x) * 24;
+        const g = ctx.createRadialGradient(x + drift, y, 0, x + drift, y, r);
+        g.addColorStop(0, color); g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      }
+      for (const s of stars) {
+        const tw = reduced ? 0.75 : 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 0.001 * s.speed + s.phase));
+        ctx.globalAlpha = tw;
+        ctx.fillStyle = s.hue === 0 ? "#ffeec2" : s.hue === 1 ? "#a5f3fc" : "#ffffff";
+        ctx.beginPath(); ctx.arc(s.x % w, s.y % h, s.r, 0, Math.PI * 2); ctx.fill();
+        if (s.r > 1.5) { // sparkle cross on bright stars
+          ctx.globalAlpha = tw * 0.5;
+          ctx.strokeStyle = "#fff7dd"; ctx.lineWidth = 0.6;
+          const L = s.r * 4;
+          ctx.beginPath();
+          ctx.moveTo(s.x % w - L, s.y % h); ctx.lineTo(s.x % w + L, s.y % h);
+          ctx.moveTo(s.x % w, s.y % h - L); ctx.lineTo(s.x % w, s.y % h + L);
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+    };
+    const loop = (now: number) => { t = now; draw(); raf = requestAnimationFrame(loop); };
+    resize(); draw();
+    const ro = new ResizeObserver(() => { resize(); draw(); });
+    ro.observe(canvas);
+    if (!reduced) raf = requestAnimationFrame(loop);
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); };
+  }, []);
+  return <canvas ref={ref} aria-hidden className="absolute inset-0 h-full w-full" />;
+}
 
 export function TreeView({ treeId, persons, rels, canEditTree }: {
   treeId: string; persons: PersonNode[]; rels: RelEdge[]; canEditTree: boolean;
@@ -17,91 +88,180 @@ export function TreeView({ treeId, persons, rels, canEditTree }: {
   const [selectedId, setSelectedId] = useState<string | null>(placed[0]?.id ?? null);
   const [branchRoot, setBranchRoot] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [view, setView] = useState({ x: 0, y: 0, k: 0.85 });
+  const [view, setView] = useState({ x: 0, y: 0, k: 1 });
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState(false);
-  const drag = useRef<{ x: number; y: number } | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const selected = selectedId ? byId.get(selectedId) : undefined;
   const highlighted = branchRoot ? descendantsOf(branchRoot, rels) : null;
   const maxGen = placed.reduce((m, p) => Math.max(m, p.generation), 0);
   const matches = query.trim() ? placed.filter(p => p.name.toLowerCase().includes(query.toLowerCase())) : [];
-
   const dim = (id: string) => (highlighted && !highlighted.has(id)) || (query.trim() && !matches.some(m => m.id === id));
+
+  // Auto-fit: viewBox hugs the content so small trees fill the card.
+  const bounds = useMemo(() => {
+    if (!placed.length) return { x: -400, y: -80, w: 800, h: 520 };
+    const xs = placed.map(p => p.x), ys = placed.map(p => p.y);
+    const padX = 150, top = 120, bottom = 150;
+    const minX = Math.min(...xs) - padX, maxX = Math.max(...xs) + padX;
+    const minY = Math.min(...ys) - top, maxY = Math.max(...ys) + bottom;
+    // Keep a minimum stage so 1-5 members don't look lost / oversized.
+    const w = Math.max(maxX - minX, 760), h = Math.max(maxY - minY, 560);
+    return { x: (minX + maxX) / 2 - w / 2, y: minY - Math.max(0, (h - (maxY - minY)) / 3), w, h };
+  }, [placed]);
+
+  useEffect(() => { setView({ x: 0, y: 0, k: 1 }); }, [persons.length]);
+  useEffect(() => {
+    if (selectedId && !byId.has(selectedId)) setSelectedId(placed[0]?.id ?? null);
+  }, [byId, placed, selectedId]);
+
+  const nodeR = placed.length <= 6 ? 40 : placed.length <= 12 ? 35 : placed.length <= 25 ? 30 : 26;
+
+  /** Intercept a form submit, show AlertDialog summary, run on confirm. */
+  const confirmForm = (
+    build: (fd: FormData) => ConfirmState,
+  ) => (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    setConfirm(build(fd));
+  };
 
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-[1fr_340px]">
-      <div className="relative min-w-0 overflow-hidden rounded-xl border bg-night-900">
-        {/* Toolbar */}
+      <div className="relative min-w-0 overflow-hidden rounded-xl border bg-night-950 shadow-[inset_0_0_120px_rgba(0,0,0,0.55)]">
+        <Starfield />
         <div className="absolute left-3 right-3 top-3 z-10 flex flex-wrap items-center gap-2">
-          <Input value={query} onChange={e => setQuery(e.target.value)} placeholder="🔍 Search member…" className="h-10 w-44 bg-background/80 sm:w-56" aria-label="Search member" />
+          <Input value={query} onChange={e => setQuery(e.target.value)} placeholder="🔍 Search member…" className="h-10 w-44 bg-background/80 backdrop-blur sm:w-56" aria-label="Search member" />
           <Button size="sm" variant="secondary" onClick={() => { setBranchRoot(null); setQuery(""); }}>🌳 View all branches</Button>
           <div className="ml-auto flex gap-1">
-            <Button size="sm" variant="secondary" aria-label="Zoom in" onClick={() => setView(v => ({ ...v, k: Math.min(2.2, v.k * 1.2) }))}>＋</Button>
-            <Button size="sm" variant="secondary" aria-label="Zoom out" onClick={() => setView(v => ({ ...v, k: Math.max(0.3, v.k / 1.2) }))}>－</Button>
-            <Button size="sm" variant="secondary" onClick={() => setView({ x: 0, y: 0, k: 0.85 })}>Reset</Button>
+            <Button size="sm" variant="secondary" aria-label="Zoom in" onClick={() => setView(v => ({ ...v, k: Math.min(2.6, v.k * 1.2) }))}>＋</Button>
+            <Button size="sm" variant="secondary" aria-label="Zoom out" onClick={() => setView(v => ({ ...v, k: Math.max(0.35, v.k / 1.2) }))}>－</Button>
+            <Button size="sm" variant="secondary" onClick={() => setView({ x: 0, y: 0, k: 1 })}>Fit</Button>
           </div>
         </div>
         {matches.length > 0 && (
           <div className="absolute left-3 top-16 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-1">
             {matches.slice(0, 6).map(m => (
-              <button key={m.id} onClick={() => setSelectedId(m.id)} className="rounded-full border bg-background/90 px-3 py-1 text-xs hover:border-primary">{m.name}</button>
+              <button key={m.id} onClick={() => setSelectedId(m.id)} className="rounded-full border bg-background/90 px-3 py-1 text-xs backdrop-blur hover:border-primary">{m.name}</button>
             ))}
           </div>
         )}
         <svg
-          viewBox="-520 -560 1040 760" className="h-[68vh] min-h-[440px] w-full cursor-grab touch-none active:cursor-grabbing"
-          onPointerDown={e => { drag.current = { x: e.clientX - view.x, y: e.clientY - view.y }; }}
-          onPointerMove={e => { if (drag.current) setView(v => ({ ...v, x: e.clientX - drag.current!.x, y: e.clientY - drag.current!.y })); }}
+          viewBox={`${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}`}
+          preserveAspectRatio="xMidYMid meet"
+          className="relative h-[72vh] min-h-[480px] w-full cursor-grab touch-none active:cursor-grabbing"
+          onPointerDown={e => { drag.current = { x: e.clientX - view.x, y: e.clientY - view.y, moved: false }; }}
+          onPointerMove={e => {
+            if (!drag.current) return;
+            drag.current.moved = true;
+            setView(v => ({ ...v, x: e.clientX - drag.current!.x, y: e.clientY - drag.current!.y }));
+          }}
           onPointerUp={() => { drag.current = null; }} onPointerLeave={() => { drag.current = null; }}
+          onWheel={e => setView(v => ({ ...v, k: Math.min(2.6, Math.max(0.35, v.k * (e.deltaY < 0 ? 1.08 : 0.93))) }))}
           role="img" aria-label="Family tree of light"
         >
           <defs>
-            <radialGradient id="treeGlow"><stop offset="0%" stopColor="#fff7dd" stopOpacity="0.5" /><stop offset="100%" stopColor="#f3d98b" stopOpacity="0" /></radialGradient>
+            <radialGradient id="nodeGlow">
+              <stop offset="0%" stopColor="#fff7dd" stopOpacity="0.55" />
+              <stop offset="55%" stopColor="#f3d98b" stopOpacity="0.18" />
+              <stop offset="100%" stopColor="#f3d98b" stopOpacity="0" />
+            </radialGradient>
+            <linearGradient id="branchGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#fff3cf" />
+              <stop offset="100%" stopColor="#dbb96e" />
+            </linearGradient>
           </defs>
-          {Array.from({ length: 90 }, (_, i) => (
-            <circle key={i} cx={-520 + ((i * 97.3) % 1040)} cy={-560 + ((i * 61.7) % 560)} r={0.8 + (i % 3) * 0.5} fill="#fff" opacity={0.25 + (i % 5) * 0.1} />
-          ))}
-          <ellipse cx="0" cy="215" rx="560" ry="70" fill="#4a3820" opacity="0.85" />
-          <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-            <circle cx="0" cy="-40" r="330" fill="url(#treeGlow)" />
-            {/* Trunk */}
-            <path d="M0 190 Q -6 60 0 -60" stroke="#ffeec2" strokeWidth="7" fill="none" strokeLinecap="round" opacity="0.9"
-              className="cursor-pointer" onClick={() => setBranchRoot(null)} />
+          <g
+            transform={`translate(${view.x} ${view.y}) scale(${view.k})`}
+            style={{ transformOrigin: "0 0", transition: drag.current ? undefined : "transform .35s ease" }}
+          >
+            {/* Generation level guides */}
+            {Array.from({ length: maxGen + 1 }, (_, g) => {
+              const y = placed.find(p => p.generation === g)?.y;
+              if (y === undefined) return null;
+              return (
+                <g key={g} opacity="0.5">
+                  <line x1={bounds.x + 30} x2={bounds.x + bounds.w - 30} y1={y} y2={y} stroke="#dbb96e" strokeWidth="0.7" strokeDasharray="2 9" />
+                  <text x={bounds.x + 36} y={y - 10} fill="#c9c2ae" fontSize="12" letterSpacing="2">GEN {g + 1}</text>
+                </g>
+              );
+            })}
+            {/* Trunk glow rising to the ancestor */}
+            {placed.filter(p => p.generation === 0).slice(0, 1).map(root => (
+              <g key={`trunk-${root.id}`}>
+                <circle cx={root.x} cy={root.y} r={nodeR * 3.4} fill="url(#nodeGlow)" className="animate-pulse-glow" />
+                <path d={`M ${root.x} ${bounds.y + bounds.h - 6} Q ${root.x - 10} ${(root.y + bounds.y + bounds.h) / 2} ${root.x} ${root.y + nodeR}`}
+                  stroke="url(#branchGrad)" strokeWidth="5" fill="none" strokeLinecap="round" opacity="0.35" />
+              </g>
+            ))}
             {/* Branches */}
-            {rels.map(r => {
+            {rels.map((r, idx) => {
               const a = byId.get(r.fromPersonId), b = byId.get(r.toPersonId);
               if (!a || !b) return null;
               const faded = dim(a.id) || dim(b.id);
+              const spouse = r.type === "SPOUSE";
+              const d = spouse
+                ? `M ${a.x} ${a.y} Q ${(a.x + b.x) / 2} ${Math.min(a.y, b.y) - 34} ${b.x} ${b.y}`
+                : `M ${a.x} ${a.y + nodeR * 0.7} C ${a.x} ${(a.y + b.y) / 2}, ${b.x} ${(a.y + b.y) / 2}, ${b.x} ${b.y - nodeR * 0.7}`;
               return (
-                <path key={r.id}
-                  d={`M ${a.x} ${a.y} Q ${(a.x + b.x) / 2} ${(a.y + b.y) / 2 - 26} ${b.x} ${b.y}`}
-                  stroke={r.type === "SPOUSE" ? "#f9a8d4" : "#ffeec2"} strokeWidth={r.type === "SPOUSE" ? 1.6 : 2.2}
-                  strokeDasharray={r.type === "SPOUSE" ? "5 5" : undefined} fill="none" opacity={faded ? 0.12 : 0.75} strokeLinecap="round" />
+                <g key={r.id} opacity={faded ? 0.1 : 1} style={{ transition: "opacity .4s ease" }}>
+                  <path d={d} stroke={spouse ? "#f9a8d4" : "url(#branchGrad)"}
+                    strokeWidth={spouse ? 2 : 3} fill="none" strokeLinecap="round" opacity="0.85"
+                    pathLength={1} className="tree-branch" style={{ animationDelay: `${0.15 + idx * 0.08}s` }} />
+                  {!spouse && (
+                    <path d={d} stroke="#fff7dd" strokeWidth="1.4" fill="none" strokeLinecap="round"
+                      strokeDasharray="0.02 0.1" pathLength={1} className="tree-flow" opacity="0.9" />
+                  )}
+                  {spouse && (
+                    <text x={(a.x + b.x) / 2} y={Math.min(a.y, b.y) - 26} textAnchor="middle" fontSize="15" fill="#f9a8d4">♥</text>
+                  )}
+                </g>
               );
             })}
             {/* Nodes */}
-            {placed.map(p => (
-              <g key={p.id} transform={`translate(${p.x} ${p.y})`} opacity={dim(p.id) ? 0.25 : 1}
-                className="cursor-pointer" onClick={() => { setSelectedId(p.id); setEditing(false); }}>
-                <circle r={selectedId === p.id ? 30 : 24} fill="none" stroke={GEN_COLORS[p.generation % GEN_COLORS.length]} strokeWidth={selectedId === p.id ? 2.6 : 1.2} opacity="0.9" />
-                <circle r="21" fill="#121f3a" stroke="#ffeec2" strokeWidth="1" />
-                <text textAnchor="middle" dy="5" fill="#faf3e3" fontSize="13" fontWeight="700">{initials(p.name)}</text>
-                <text textAnchor="middle" y="42" fill="#faf3e3" fontSize="13.5" fontWeight="600">{p.name}</text>
-                {(p.birthYear || p.deathYear) && (
-                  <text textAnchor="middle" y="58" fill="#c9c2ae" fontSize="11">{p.birthYear ?? "?"} – {p.deathYear ?? "present"}</text>
-                )}
-              </g>
-            ))}
-            {!placed.length && <text textAnchor="middle" y="-40" fill="#faf3e3" fontSize="18">🌱 Add the first ancestor to plant this tree</text>}
+            {placed.map((p, i) => {
+              const color = GEN_COLORS[p.generation % GEN_COLORS.length];
+              const isSel = selectedId === p.id;
+              return (
+                <g key={p.id} transform={`translate(${p.x} ${p.y})`}
+                  opacity={dim(p.id) ? 0.22 : 1}
+                  className="tree-node cursor-pointer"
+                  style={{ animationDelay: `${p.generation * 0.22 + (i % 6) * 0.07}s`, transition: "opacity .4s ease" }}
+                  onClick={() => { if (!drag.current?.moved) { setSelectedId(p.id); setEditing(false); } }}
+                  role="button" aria-label={p.name} tabIndex={0}
+                  onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedId(p.id); } }}
+                >
+                  <circle r={nodeR * 1.9} fill="url(#nodeGlow)" className={isSel ? "animate-pulse-glow" : undefined} />
+                  {isSel && <circle r={nodeR + 9} fill="none" stroke={color} strokeWidth="2" className="tree-pulse-ring" />}
+                  <circle r={nodeR + 4} fill="none" stroke={color} strokeWidth={isSel ? 3 : 1.6} opacity="0.95" />
+                  <circle r={nodeR} fill="#101d38" stroke="#ffeec2" strokeWidth="1.2" />
+                  <text textAnchor="middle" dy={nodeR * 0.18} fill="#faf3e3" fontSize={nodeR * 0.52} fontWeight="700" fontFamily="Georgia, serif">{initials(p.name)}</text>
+                  <text textAnchor="middle" y={nodeR + 24} fill="#faf3e3" fontSize="16" fontWeight="600"
+                    style={{ paintOrder: "stroke", stroke: "rgba(6,13,29,0.9)", strokeWidth: 4 }}>{p.name}</text>
+                  {(p.birthYear || p.deathYear) && (
+                    <text textAnchor="middle" y={nodeR + 43} fill="#d8cfb4" fontSize="12.5"
+                      style={{ paintOrder: "stroke", stroke: "rgba(6,13,29,0.9)", strokeWidth: 4 }}>
+                      {p.birthYear ?? "?"} – {p.deathYear ?? "present"}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+            {!placed.length && (
+              <text textAnchor="middle" x="0" y="120" fill="#faf3e3" fontSize="20" fontFamily="Georgia, serif">
+                🌱 Add the first ancestor to plant this tree
+              </text>
+            )}
           </g>
         </svg>
         <div className="absolute bottom-3 left-3 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
           {Array.from({ length: maxGen + 1 }, (_, g) => (
-            <span key={g} className="inline-flex items-center gap-1 rounded-full bg-background/70 px-2 py-1">
+            <span key={g} className="inline-flex items-center gap-1 rounded-full bg-background/70 px-2 py-1 backdrop-blur">
               <span className="inline-block size-2.5 rounded-full" style={{ background: GEN_COLORS[g % GEN_COLORS.length] }} /> Gen {g + 1}
             </span>
           ))}
-          <span className="rounded-full bg-background/70 px-2 py-1">Drag to pan · tap a member</span>
+          <span className="rounded-full bg-background/70 px-2 py-1 backdrop-blur">Drag to pan · scroll to zoom · tap a member</span>
         </div>
       </div>
 
@@ -110,9 +270,9 @@ export function TreeView({ treeId, persons, rels, canEditTree }: {
         {selected ? (
           <div className="grid gap-3">
             <div className="flex items-start gap-3">
-              <div className="grid size-14 shrink-0 place-items-center rounded-full border-2 font-serif text-lg font-bold" style={{ borderColor: GEN_COLORS[selected.generation % GEN_COLORS.length] }}>{initials(selected.name)}</div>
+              <div className="grid size-14 shrink-0 place-items-center rounded-full border-2 font-serif text-lg font-bold shadow-[0_0_24px_rgba(219,185,110,0.35)]" style={{ borderColor: GEN_COLORS[selected.generation % GEN_COLORS.length] }}>{initials(selected.name)}</div>
               <div className="min-w-0">
-                <h3 className="truncate font-serif text-xl font-bold">{selected.name}</h3>
+                <h3 className="break-words font-serif text-xl font-bold">{selected.name}</h3>
                 <Badge>Generation {selected.generation + 1}</Badge>
               </div>
             </div>
@@ -130,7 +290,15 @@ export function TreeView({ treeId, persons, rels, canEditTree }: {
             {!canEditTree && <p className="rounded-md bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">👀 View-only access — ask an admin for editor rights to grow this tree.</p>}
 
             {canEditTree && showAdd && (
-              <form action={async fd => { await addPerson(treeId, fd); setShowAdd(false); }} className="grid gap-3 border-t pt-4">
+              <form
+                onSubmit={confirmForm(fd => ({
+                  title: "🌱 Grow this branch?",
+                  description: <>Add <strong>{String(fd.get("name") || "this member")}</strong> as the {String(fd.get("relation"))} of <strong>{selected.name}</strong>?</>,
+                  actionLabel: "🌿 Add to tree",
+                  onConfirm: async () => { await addPerson(treeId, fd); setShowAdd(false); },
+                }))}
+                className="grid gap-3 border-t pt-4"
+              >
                 <h4 className="font-semibold">🌱 Grow a new branch</h4>
                 <input type="hidden" name="anchorId" value={selected.id} />
                 <div className="grid gap-1.5"><Label>Relation to {selected.name}</Label>
@@ -148,18 +316,39 @@ export function TreeView({ treeId, persons, rels, canEditTree }: {
               </form>
             )}
             {canEditTree && editing && (
-              <form action={async fd => { await updatePerson(treeId, selected.id, fd); setEditing(false); }} className="grid gap-3 border-t pt-4">
-                <h4 className="font-semibold">✏️ Edit member</h4>
-                <div className="grid gap-1.5"><Label>Name *</Label><Input name="name" required defaultValue={selected.name} /></div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="grid gap-1.5"><Label>Birth year</Label><Input name="birthYear" inputMode="numeric" defaultValue={selected.birthYear ?? ""} /></div>
-                  <div className="grid gap-1.5"><Label>Death year</Label><Input name="deathYear" inputMode="numeric" defaultValue={selected.deathYear ?? ""} /></div>
-                </div>
-                <div className="grid gap-1.5"><Label>Gender</Label><Input name="gender" defaultValue={selected.gender ?? ""} placeholder="optional" /></div>
-                <div className="grid gap-1.5"><Label>Notes</Label><Textarea name="notes" defaultValue={selected.notes ?? ""} /></div>
-                <Button type="submit">Save changes</Button>
-                <Button type="button" variant="destructive" onClick={async () => { if (confirm(`Remove ${selected.name} from this tree?`)) { await deletePerson(treeId, selected.id); setSelectedId(null); } }}>🗑️ Remove member</Button>
-              </form>
+              <div className="grid gap-3 border-t pt-4">
+                <form
+                  onSubmit={confirmForm(fd => ({
+                    title: "✏️ Save these changes?",
+                    description: <>Update <strong>{selected.name}</strong>{String(fd.get("name")) !== selected.name ? <> to <strong>{String(fd.get("name"))}</strong></> : null}? The tree will show the new details for everyone.</>,
+                    actionLabel: "Save changes",
+                    onConfirm: async () => { await updatePerson(treeId, selected.id, fd); setEditing(false); },
+                  }))}
+                  className="grid gap-3"
+                >
+                  <h4 className="font-semibold">✏️ Edit member</h4>
+                  <div className="grid gap-1.5"><Label>Name *</Label><Input name="name" required defaultValue={selected.name} /></div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="grid gap-1.5"><Label>Birth year</Label><Input name="birthYear" inputMode="numeric" defaultValue={selected.birthYear ?? ""} /></div>
+                    <div className="grid gap-1.5"><Label>Death year</Label><Input name="deathYear" inputMode="numeric" defaultValue={selected.deathYear ?? ""} /></div>
+                  </div>
+                  <div className="grid gap-1.5"><Label>Gender</Label><Input name="gender" defaultValue={selected.gender ?? ""} placeholder="optional" /></div>
+                  <div className="grid gap-1.5"><Label>Notes</Label><Textarea name="notes" defaultValue={selected.notes ?? ""} /></div>
+                  <Button type="submit">Save changes</Button>
+                </form>
+                <Button
+                  type="button" variant="destructive"
+                  onClick={() => setConfirm({
+                    title: `🗑️ Remove ${selected.name}?`,
+                    description: <>{selected.name} and their branch links will be removed from this tree for everyone. This cannot be undone.</>,
+                    actionLabel: "Yes, remove member",
+                    destructive: true,
+                    onConfirm: async () => { await deletePerson(treeId, selected.id); setSelectedId(null); setEditing(false); },
+                  })}
+                >
+                  🗑️ Remove member
+                </Button>
+              </div>
             )}
           </div>
         ) : (
@@ -167,7 +356,15 @@ export function TreeView({ treeId, persons, rels, canEditTree }: {
             <h3 className="font-serif text-xl font-bold">🌱 An empty desert… for now</h3>
             <p className="text-sm text-muted-foreground">Add the first ancestor and your tree of light will begin to grow.</p>
             {canEditTree && (
-              <form action={async fd => { await addPerson(treeId, fd); }} className="grid gap-3">
+              <form
+                onSubmit={confirmForm(fd => ({
+                  title: "🌳 Plant this tree?",
+                  description: <>Make <strong>{String(fd.get("name") || "this ancestor")}</strong> the trunk of this world of Paths?</>,
+                  actionLabel: "🌳 Plant the trunk",
+                  onConfirm: async () => { await addPerson(treeId, fd); },
+                }))}
+                className="grid gap-3"
+              >
                 <input type="hidden" name="relation" value="root" />
                 <div className="grid gap-1.5"><Label>Ancestor name *</Label><Input name="name" required /></div>
                 <div className="grid gap-1.5"><Label>Birth year</Label><Input name="birthYear" inputMode="numeric" /></div>
@@ -177,6 +374,8 @@ export function TreeView({ treeId, persons, rels, canEditTree }: {
           </div>
         )}
       </div>
+
+      <ConfirmDialog state={confirm} onClose={() => setConfirm(null)} />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { createInvite, updateAccessRole, removeAccess } from "@/app/actions";
+import { ConfirmDialog, type ConfirmState } from "@/components/confirm-dialog";
 
 export interface AccessRow { id: string; role: string; user: { name: string | null; email: string | null; image: string | null }; }
 const roleEmoji: Record<string, string> = { OWNER: "👑", ADMIN: "🛡️", EDITOR: "✏️", VIEWER: "👀" };
@@ -13,15 +14,27 @@ export function SharePanel({ treeId, access, myRole, currentUserId }: {
 }) {
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const isAdmin = myRole === "OWNER" || myRole === "ADMIN";
   return (
     <div className="grid min-w-0 gap-6 lg:grid-cols-2">
       <div className="min-w-0 rounded-xl border bg-card/80 p-5">
         <h3 className="font-serif text-lg font-bold">🔗 Invite family</h3>
         {isAdmin ? (
-          <form action={async fd => {
-            const token = await createInvite(treeId, fd);
-            setLink(`${window.location.origin}/invite/${token}`); setCopied(false);
+          <form onSubmit={e => {
+            e.preventDefault();
+            const fd = new FormData(e.currentTarget);
+            const role = String(fd.get("role") || "VIEWER");
+            const email = String(fd.get("email") || "").trim();
+            setConfirm({
+              title: "🔗 Create this invite link?",
+              description: <>Anyone with the link{email ? <> sent to <strong>{email}</strong></> : null} can join as <strong>{roleEmoji[role]} {role}</strong> for 7 days.{role !== "VIEWER" ? " They will be able to change the tree." : " They can view only."}</>,
+              actionLabel: "✨ Create invite link",
+              onConfirm: async () => {
+                const token = await createInvite(treeId, fd);
+                setLink(`${window.location.origin}/invite/${token}`); setCopied(false);
+              },
+            });
           }} className="mt-4 grid gap-3">
             <div className="grid gap-1.5"><Label>Access level</Label>
               <Select name="role" defaultValue="VIEWER">
@@ -66,7 +79,18 @@ export function SharePanel({ treeId, access, myRole, currentUserId }: {
               <Badge>{roleEmoji[a.role]} {a.role}</Badge>
               {isAdmin && a.role !== "OWNER" && (
                 <>
-                  <form action={updateAccessRole.bind(null, treeId, a.id)} className="flex items-center gap-1">
+                  <form onSubmit={e => {
+                      e.preventDefault();
+                      const fd = new FormData(e.currentTarget);
+                      const role = String(fd.get("role") || a.role);
+                      if (role === a.role) return;
+                      setConfirm({
+                        title: "🛡️ Change their access?",
+                        description: <><strong>{a.user.name ?? a.user.email ?? "This member"}</strong> will go from <strong>{roleEmoji[a.role]} {a.role}</strong> to <strong>{roleEmoji[role]} {role}</strong>.{role === "VIEWER" ? " They will no longer be able to edit." : " They will be able to change the tree."}</>,
+                        actionLabel: "Yes, change role",
+                        onConfirm: async () => { await updateAccessRole(treeId, a.id, fd); },
+                      });
+                    }} className="flex items-center gap-1">
                     <Select name="role" defaultValue={a.role} className="h-9 w-32" aria-label="Change role">
                       <option value="VIEWER">👀 Viewer</option>
                       <option value="EDITOR">✏️ Editor</option>
@@ -74,12 +98,19 @@ export function SharePanel({ treeId, access, myRole, currentUserId }: {
                     </Select>
                     <Button size="sm" variant="secondary" type="submit">Save</Button>
                   </form>
-                  <Button size="sm" variant="ghost" onClick={async () => { if (confirm("Remove this person's access?")) await removeAccess(treeId, a.id); }}>Remove</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setConfirm({
+                    title: "🚫 Remove their access?",
+                    description: <><strong>{a.user.name ?? a.user.email ?? "This member"}</strong> ({roleEmoji[a.role]} {a.role}) will immediately lose access to this tree. You can invite them again later.</>,
+                    actionLabel: "Yes, remove access",
+                    destructive: true,
+                    onConfirm: async () => { await removeAccess(treeId, a.id); },
+                  })}>Remove</Button>
                 </>
               )}
             </li>
           ))}
         </ul>
+        <ConfirmDialog state={confirm} onClose={() => setConfirm(null)} />
         <p className="mt-3 text-xs text-muted-foreground">Signed in as {access.find(a => a.user.email)?.user.email ?? "you"} · {currentUserId ? "" : ""}Admins can promote viewers to editors anytime.</p>
       </div>
     </div>

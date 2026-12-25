@@ -6,8 +6,8 @@ import { getTreeRole, canEdit } from "@/lib/permissions";
 import { TreeView } from "@/components/tree-view";
 import { SharePanel } from "@/components/share-panel";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { deleteTree } from "@/app/actions";
+import { DeleteTreeDialog } from "@/components/confirm-dialog";
 
 export const dynamic = "force-dynamic";
 
@@ -59,11 +59,11 @@ export default async function TreePage({ params }: { params: { id: string } }) {
       </section>
 
       {role === "OWNER" && (
-        <form action={deleteTree.bind(null, tree.id)} className="mt-10 border-t border-destructive/40 pt-6">
+        <div className="mt-10 border-t border-destructive/40 pt-6">
           <h2 className="font-serif text-lg font-bold text-destructive">Danger zone</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Deleting this world removes the tree, all members and all access. This cannot be undone.</p>
-          <Button type="submit" variant="destructive" className="mt-3">🗑️ Delete this tree</Button>
-        </form>
+          <p className="mt-1 text-sm text-muted-foreground">Deleting this world removes the tree, all members and all access. This cannot be undone. You will be asked to type the tree name and slide to confirm.</p>
+          <DeleteTreeDialog treeName={tree.name} memberCount={tree.persons.length} onDelete={deleteTree.bind(null, tree.id)} />
+        </div>
       )}
     </div>
   );

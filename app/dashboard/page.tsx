@@ -2,10 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { createTree } from "@/app/actions";
+import { CreateTreeForm } from "@/components/create-tree-form";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input, Label, Textarea } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 
 export const dynamic = "force-dynamic";
@@ -63,12 +62,7 @@ export default async function DashboardPage() {
         <Card className="h-fit">
           <CardHeader><CardTitle>🌱 Create a new world</CardTitle><CardDescription>Name your tree and plant the first ancestor at the trunk.</CardDescription></CardHeader>
           <CardContent>
-            <form action={createTree} className="grid gap-4">
-              <div className="grid gap-2"><Label htmlFor="name">Tree name *</Label><Input id="name" name="name" required placeholder="e.g. The Shaikh Family Paths" /></div>
-              <div className="grid gap-2"><Label htmlFor="founder">First ancestor (optional)</Label><Input id="founder" name="founder" placeholder="e.g. Grandfather's name" /></div>
-              <div className="grid gap-2"><Label htmlFor="description">Description</Label><Textarea id="description" name="description" placeholder="Our family's journey…" /></div>
-              <Button type="submit" className="w-full">🌳 Plant this tree</Button>
-            </form>
+            <CreateTreeForm />
           </CardContent>
         </Card>
       </div>
