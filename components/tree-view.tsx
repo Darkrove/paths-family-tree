@@ -153,9 +153,12 @@ export function TreeView({ treeId, persons, rels, canEditTree }: {
           className="relative h-[72vh] min-h-[480px] w-full cursor-grab touch-none active:cursor-grabbing"
           onPointerDown={e => { drag.current = { x: e.clientX - view.x, y: e.clientY - view.y, moved: false }; }}
           onPointerMove={e => {
-            if (!drag.current) return;
-            drag.current.moved = true;
-            setView(v => ({ ...v, x: e.clientX - drag.current!.x, y: e.clientY - drag.current!.y }));
+            const d = drag.current;
+            if (!d) return;
+            d.moved = true;
+            const x = e.clientX - d.x;
+            const y = e.clientY - d.y;
+            setView(v => ({ ...v, x, y }));
           }}
           onPointerUp={() => { drag.current = null; }} onPointerLeave={() => { drag.current = null; }}
           onWheel={e => setView(v => ({ ...v, k: Math.min(2.6, Math.max(0.35, v.k * (e.deltaY < 0 ? 1.08 : 0.93))) }))}
