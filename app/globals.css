@@ -28,3 +28,18 @@
   * { @apply border-border; }
   body { @apply bg-background text-foreground antialiased; }
 }
+
+@layer utilities {
+  .text-glow { text-shadow: 0 0 24px rgba(219,185,110,.45), 0 2px 18px rgba(0,0,0,.55); }
+  .glass { @apply border border-white/10 bg-white/[0.04] backdrop-blur-md; }
+  .animate-marquee { animation: marquee 36s linear infinite; }
+  .animate-shimmer { background-size: 200% 100%; animation: shimmer 3.2s linear infinite; }
+  .animate-bob { animation: bob 2.2s ease-in-out infinite; }
+  .animate-spin-slow { animation: spin 14s linear infinite; }
+}
+@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes bob { 0%,100% { transform: translateY(0); opacity:.85; } 50% { transform: translateY(8px); opacity:1; } }
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee, .animate-shimmer, .animate-bob, .animate-spin-slow { animation: none; }
+}
