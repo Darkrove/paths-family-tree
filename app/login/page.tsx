@@ -1,0 +1,33 @@
+import { redirect } from "next/navigation";
+import { auth, signIn } from "@/lib/auth";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { PathsScene } from "@/components/paths-scene";
+
+export default async function LoginPage({ searchParams }: { searchParams: { callbackUrl?: string } }) {
+  const session = await auth().catch(() => null);
+  if (session?.user) redirect(searchParams.callbackUrl || "/dashboard");
+  return (
+    <div className="relative overflow-hidden">
+      <PathsScene className="absolute inset-0 h-full w-full opacity-50" />
+      <div className="relative mx-auto flex w-full max-w-md px-4 py-20">
+        <Card className="w-full">
+          <CardHeader className="text-center">
+            <div className="text-4xl" aria-hidden>🌌</div>
+            <CardTitle>Enter the Paths</CardTitle>
+            <CardDescription>Sign in to create your family tree, or to open a tree shared with you.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form action={async () => { "use server"; await signIn("google", { redirectTo: searchParams.callbackUrl || "/dashboard" }); }}>
+              <Button type="submit" size="lg" className="w-full">
+                <svg viewBox="0 0 24 24" aria-hidden><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.1Z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z"/><path fill="#FBBC05" d="M5.84 14.1a6.6 6.6 0 0 1 0-4.2V7.06H2.18a11 11 0 0 0 0 9.88l3.66-2.84Z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15A11 11 0 0 0 2.18 7.06l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38Z"/></svg>
+                Continue with Google
+              </Button>
+            </form>
+            <p className="mt-4 text-center text-xs text-muted-foreground">Your trees stay private. Only people you invite can see them.</p>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
