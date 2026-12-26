@@ -7,6 +7,20 @@ import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog, type ConfirmState } from "@/components/confirm-dialog";
 import { addPerson, updatePerson, deletePerson } from "@/app/actions";
+import dynamic from "next/dynamic";
+import type { Tree3DHandle } from "@/components/tree-3d";
+
+const Tree3D = dynamic(() => import("@/components/tree-3d"), {
+  ssr: false,
+  loading: () => (
+    <div className="absolute inset-0 grid place-items-center bg-[#07182e]">
+      <div className="animate-pulse text-center">
+        <div className="text-4xl">🌌</div>
+        <p className="mt-2 text-sm text-cyan-100/80">Entering the World of Paths…</p>
+      </div>
+    </div>
+  ),
+});
 
 const GEN_COLORS = ["#ffeec2", "#f3d98b", "#7dd3c8", "#a78bfa", "#f9a8d4", "#93c5fd", "#86efac"];
 
@@ -92,12 +106,15 @@ export function TreeView({ treeId, persons, rels, canEditTree }: {
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [mode, setMode] = useState<"3d" | "2d">("3d");
+  const tree3dRef = useRef<Tree3DHandle>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const selected = selectedId ? byId.get(selectedId) : undefined;
   const highlighted = branchRoot ? descendantsOf(branchRoot, rels) : null;
   const maxGen = placed.reduce((m, p) => Math.max(m, p.generation), 0);
   const matches = query.trim() ? placed.filter(p => p.name.toLowerCase().includes(query.toLowerCase())) : [];
   const dim = (id: string) => (highlighted && !highlighted.has(id)) || (query.trim() && !matches.some(m => m.id === id));
+  const dimmedSet = useMemo(() => new Set(placed.filter(p => dim(p.id)).map(p => p.id)), [placed, highlighted, query, matches]);
 
   // Auto-fit: viewBox hugs the content so small trees fill the card.
   const bounds = useMemo(() => {
@@ -135,9 +152,11 @@ export function TreeView({ treeId, persons, rels, canEditTree }: {
           <Input value={query} onChange={e => setQuery(e.target.value)} placeholder="🔍 Search member…" className="h-10 w-44 bg-background/80 backdrop-blur sm:w-56" aria-label="Search member" />
           <Button size="sm" variant="secondary" onClick={() => { setBranchRoot(null); setQuery(""); }}>🌳 View all branches</Button>
           <div className="ml-auto flex gap-1">
-            <Button size="sm" variant="secondary" aria-label="Zoom in" onClick={() => setView(v => ({ ...v, k: Math.min(2.6, v.k * 1.2) }))}>＋</Button>
-            <Button size="sm" variant="secondary" aria-label="Zoom out" onClick={() => setView(v => ({ ...v, k: Math.max(0.35, v.k / 1.2) }))}>－</Button>
-            <Button size="sm" variant="secondary" onClick={() => setView({ x: 0, y: 0, k: 1 })}>Fit</Button>
+            <Button size="sm" variant={mode === "3d" ? "default" : "secondary"} aria-pressed={mode === "3d"} onClick={() => setMode("3d")}>🌌 3D</Button>
+            <Button size="sm" variant={mode === "2d" ? "default" : "secondary"} aria-pressed={mode === "2d"} onClick={() => setMode("2d")}>2D</Button>
+            <Button size="sm" variant="secondary" aria-label="Zoom in" onClick={() => mode === "3d" ? tree3dRef.current?.zoomIn() : setView(v => ({ ...v, k: Math.min(2.6, v.k * 1.2) }))}>＋</Button>
+            <Button size="sm" variant="secondary" aria-label="Zoom out" onClick={() => mode === "3d" ? tree3dRef.current?.zoomOut() : setView(v => ({ ...v, k: Math.max(0.35, v.k / 1.2) }))}>－</Button>
+            <Button size="sm" variant="secondary" onClick={() => mode === "3d" ? tree3dRef.current?.fit() : setView({ x: 0, y: 0, k: 1 })}>Fit</Button>
           </div>
         </div>
         {matches.length > 0 && (
@@ -147,7 +166,21 @@ export function TreeView({ treeId, persons, rels, canEditTree }: {
             ))}
           </div>
         )}
+        {mode === "3d" && (
+          <div className="relative h-[72vh] min-h-[480px] w-full">
+            <Tree3D
+              ref={tree3dRef}
+              placed={placed}
+              rels={rels}
+              selectedId={selectedId}
+              dimmed={dimmedSet}
+              onSelect={id => { setSelectedId(id); setEditing(false); }}
+              onFail={() => setMode("2d")}
+            />
+          </div>
+        )}
         <svg
+          style={{ display: mode === "3d" ? "none" : undefined }}
           viewBox={`${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}`}
           preserveAspectRatio="xMidYMid meet"
           className="relative h-[72vh] min-h-[480px] w-full cursor-grab touch-none active:cursor-grabbing"
@@ -264,7 +297,7 @@ export function TreeView({ treeId, persons, rels, canEditTree }: {
               <span className="inline-block size-2.5 rounded-full" style={{ background: GEN_COLORS[g % GEN_COLORS.length] }} /> Gen {g + 1}
             </span>
           ))}
-          <span className="rounded-full bg-background/70 px-2 py-1 backdrop-blur">Drag to pan · scroll to zoom · tap a member</span>
+          <span className="rounded-full bg-background/70 px-2 py-1 backdrop-blur">{mode === "3d" ? "Drag to orbit · pinch/scroll to zoom · move on sand for dust waves · tap a member" : "Drag to pan · scroll to zoom · tap a member"}</span>
         </div>
       </div>
 
