@@ -49,6 +49,12 @@ function initialsSprite(name: string) {
 
 /** Deterministic pseudo-random for stable scenery. */
 function rng(seed: number) { let s = seed; return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; }
+/** Stable per-person seed: same member always grows the same branch shape. */
+function seedOf(id: string) {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) % 2147483646 + 1;
+}
 
 const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, selectedId, dimmed, onSelect, onFail }, ref) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -77,11 +83,22 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
     renderer.domElement.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab";
     host.appendChild(renderer.domElement);
 
+    /* Growth logic: the world starts as a seed. Pillar height, branches,
+       twiglets, ground trails and motes are all earned by member count —
+       0 members = bare sand + seed sprout, 1 = one branch, 30+ = canopy. */
+    const memberCount = placed.length;
+    const maxGen0 = placed.reduce((m, q) => Math.max(m, q.generation), 0);
+    const pillarH = memberCount === 0
+      ? 2.4
+      : Math.min(19, 4.8 + 2.6 * Math.log2(memberCount + 1) + Math.min(2.4, maxGen0 * 0.6));
+    const glowScale = memberCount === 0 ? 0.32 : Math.min(1, 0.45 + memberCount * 0.035);
+
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x0a1c33, 0.011);
-    const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 600);
-    const HOME = new THREE.Vector3(0, 8.5, 34);
-    const TARGET = new THREE.Vector3(0, 8, 0);
+    scene.fog = new THREE.FogExp2(0x06182c, 0.010);
+    const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 700);
+    const targetY = memberCount === 0 ? 2.2 : pillarH * 0.52;
+    const HOME = new THREE.Vector3(0, targetY + 2.4, memberCount === 0 ? 25 : Math.min(38, 23 + pillarH * 0.62));
+    const TARGET = new THREE.Vector3(0, targetY, 0);
     camera.position.copy(HOME);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -113,7 +130,7 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
         void main(){
           vec3 d = normalize(vP);
           float h = clamp(d.y, -0.08, 1.0);
-          vec3 col = mix(vec3(0.35,0.62,0.72), vec3(0.015,0.05,0.14), smoothstep(0.0,0.55,h));
+          vec3 col = mix(vec3(0.023,0.094,0.173), vec3(0.008,0.03,0.09), smoothstep(0.0,0.55,h));
           col = mix(col, vec3(0.01,0.02,0.07), smoothstep(0.45,1.0,h));
           // aurora ribbons
           float az = atan(d.x, d.z);
@@ -123,12 +140,12 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
             float glow = exp(-pow((h-band)*7.5, 2.0));
             float rays = 0.65 + 0.35*sin(az*46.0 + sin(az*7.0+uTime*0.15)*3.0);
             vec3 ac = i==0 ? vec3(0.15,0.95,0.75) : i==1 ? vec3(0.2,0.6,1.0) : vec3(0.45,0.35,0.95);
-            col += ac * glow * rays * 0.34 * smoothstep(0.02,0.2,h);
+            col += ac * glow * rays * 0.5 * smoothstep(0.02,0.2,h);
           }
           // stars
-          vec3 cell = floor(d*220.0);
+          vec3 cell = floor(d*170.0);
           float s = hash(cell);
-          float star = smoothstep(0.997,1.0,s) * (0.6+0.4*sin(uTime*2.0+s*40.0));
+          float star = smoothstep(0.992,1.0,s) * (0.6+0.4*sin(uTime*2.0+s*40.0));
           col += vec3(0.9,0.96,1.0) * star * smoothstep(0.05,0.35,h);
           gl_FragColor = vec4(col,1.0);
         }`,
@@ -141,6 +158,7 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
       fog: false,
       uniforms: {
         uTime: { value: 0 },
+        uGlow: { value: glowScale },
         uRipples: { value: Array.from({ length: RIPPLES }, () => new THREE.Vector3(0, 0, -100)) },
       },
       vertexShader: `
@@ -172,16 +190,16 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
           gl_Position = projectionMatrix * viewMatrix * world;
         }`,
       fragmentShader: `
-        varying vec3 vW; varying float vWave; uniform float uTime;
+        varying vec3 vW; varying float vWave; uniform float uTime; uniform float uGlow;
         float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
         void main(){
           float d = length(vW.xz);
-          vec3 near = vec3(0.78,0.86,0.92);
-          vec3 far  = vec3(0.16,0.34,0.48);
-          vec3 col = mix(near, far, smoothstep(8.0, 150.0, d));
-          // trunk light pool
-          col += vec3(0.55,0.95,0.9) * exp(-d*d*0.012) * 0.75;
-          col += vec3(1.0,0.95,0.8) * exp(-d*d*0.09) * 0.8;
+          vec3 near = vec3(0.46,0.55,0.66);
+          vec3 far  = vec3(0.05,0.13,0.24);
+          vec3 col = mix(near, far, smoothstep(8.0, 130.0, d));
+          // trunk light pool (small for a seed, grows with the family)
+          col += vec3(0.35,0.8,0.82) * exp(-d*d*0.02) * 0.4 * uGlow;
+          col += vec3(0.85,0.92,0.9) * exp(-d*d*0.14) * 0.35 * uGlow;
           // dune shading stripes
           col *= 0.94 + 0.06*sin(vW.x*0.55 + sin(vW.z*0.4)*3.0);
           // glittering grains
@@ -191,12 +209,12 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
           col += vec3(0.9,0.98,1.0) * sparkle * exp(-d*0.03);
           // cursor wave glow
           col += vec3(0.45,0.95,0.9) * clamp(vWave,0.0,1.2) * 0.55;
-          float fogF = 1.0 - exp(-d*0.011);
-          col = mix(col, vec3(0.04,0.11,0.20), fogF*0.85);
+          // blend fully into the sky horizon colour: no hard dune band/edge
+          col = mix(col, vec3(0.023,0.094,0.173), smoothstep(55.0, 185.0, d));
           gl_FragColor = vec4(col,1.0);
         }`,
     }));
-    const sand = new THREE.Mesh(track(new THREE.PlaneGeometry(420, 420, 150, 150)), sandMat);
+    const sand = new THREE.Mesh(track(new THREE.PlaneGeometry(560, 560, 160, 160)), sandMat);
     sand.rotation.x = -Math.PI / 2;
     scene.add(sand);
 
@@ -217,87 +235,78 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
           float flow = 0.75 + 0.45*sin(vUv.y*46.0 - uTime*2.6 + sin(vUv.x*25.13)*2.0);
           float core = smoothstep(0.0,0.25,vUv.y)*smoothstep(1.0,0.72,vUv.y);
           vec3 col = mix(vec3(0.2,0.85,0.95), vec3(0.95,1.0,1.0), core*0.75);
-          float a = (0.16 + fres*0.85) * flow * (0.35+core) * uBoost;
+          float a = (0.10 + fres*0.55) * flow * (0.3+core*0.8) * uBoost;
           gl_FragColor = vec4(col*a, a);
         }`,
     }));
-    const pillar = new THREE.Mesh(track(new THREE.CylinderGeometry(2.6, 0.85, 19, 40, 1, true)), pillarMat);
-    pillar.position.y = 9.5;
+    const pillarR = memberCount === 0 ? 0.42 : Math.min(2.3, 0.65 + memberCount * 0.07);
+    const pillar = new THREE.Mesh(track(new THREE.CylinderGeometry(pillarR, pillarR * 0.38, pillarH, 40, 1, true)), pillarMat);
+    pillar.position.y = pillarH / 2;
     scene.add(pillar);
     const core = new THREE.Mesh(
-      track(new THREE.CylinderGeometry(0.5, 0.28, 19, 20, 1, true)),
-      track(new THREE.MeshBasicMaterial({ color: 0xf4feff, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })),
+      track(new THREE.CylinderGeometry(pillarR * 0.22, pillarR * 0.14, pillarH, 20, 1, true)),
+      track(new THREE.MeshBasicMaterial({ color: 0xd8f6ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })),
     );
-    core.position.y = 9.5;
+    core.position.y = pillarH / 2;
     scene.add(core);
     const haloTex = track(glowTexture());
-    const rootGlow = new THREE.Sprite(track(new THREE.SpriteMaterial({ map: haloTex, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })));
-    rootGlow.scale.set(17, 8, 1); rootGlow.position.y = 1.1;
+    const rootGlow = new THREE.Sprite(track(new THREE.SpriteMaterial({ map: haloTex, transparent: true, opacity: 0.55 * glowScale + 0.12, blending: THREE.AdditiveBlending, depthWrite: false })));
+    const rootGlowSize = memberCount === 0 ? 5.5 : Math.min(13, 6 + memberCount * 0.35);
+    rootGlow.scale.set(rootGlowSize, rootGlowSize * 0.45, 1); rootGlow.position.y = 0.9;
     scene.add(rootGlow);
-    const crownGlow = rootGlow.clone();
-    crownGlow.material = track(new THREE.SpriteMaterial({ map: haloTex, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
-    crownGlow.scale.set(26, 13, 1); crownGlow.position.y = 17.5;
-    scene.add(crownGlow);
-
-    /* ---------- Lightning canopy branches ---------- */
-    const rand = rng(987654);
-    const branchPts: number[] = []; const branchCols: number[] = [];
-    const tipPts: THREE.Vector3[] = [];
-    const cA = new THREE.Color(0xeaffff), cB = new THREE.Color(0x2dd4ee), cC = new THREE.Color(0x7dd3c8);
-    const grow = (from: THREE.Vector3, dir: THREE.Vector3, len: number, depth: number) => {
-      const segs = 3;
-      let p = from.clone(); const d = dir.clone();
-      for (let i = 0; i < segs; i++) {
-        d.x += (rand() - 0.5) * 0.55; d.z += (rand() - 0.5) * 0.55; d.y += (rand() - 0.42) * 0.3;
-        d.normalize();
-        const next = p.clone().addScaledVector(d, len / segs);
-        branchPts.push(p.x, p.y, p.z, next.x, next.y, next.z);
-        const col = depth > 2 ? cA : depth > 0 ? cB : cC;
-        branchCols.push(col.r, col.g, col.b, col.r, col.g, col.b);
-        p = next;
-      }
-      if (depth <= 0) { tipPts.push(p.clone()); return; }
-      const kids = depth > 2 ? 3 : 2;
-      for (let i = 0; i < kids; i++) {
-        const nd = d.clone();
-        nd.x += (rand() - 0.5) * 1.15; nd.z += (rand() - 0.5) * 1.15; nd.y += (rand() - 0.55) * 0.55;
-        grow(p, nd.normalize(), len * (0.62 + rand() * 0.16), depth - 1);
-      }
-    };
-    const mainBranches = isMobile ? 9 : 13;
-    for (let i = 0; i < mainBranches; i++) {
-      const a = (i / mainBranches) * Math.PI * 2 + rand() * 0.4;
-      const start = new THREE.Vector3(Math.cos(a) * 0.5, 15.2 + rand() * 2.2, Math.sin(a) * 0.5);
-      grow(start, new THREE.Vector3(Math.cos(a), 0.34 + rand() * 0.3, Math.sin(a)).normalize(), 7.5 + rand() * 3.5, 3);
+    if (memberCount > 0) {
+      const crownGlow = new THREE.Sprite(track(new THREE.SpriteMaterial({ map: haloTex, transparent: true, opacity: 0.34 * glowScale, blending: THREE.AdditiveBlending, depthWrite: false })));
+      const crownSize = Math.min(20, 8 + memberCount * 0.5);
+      crownGlow.scale.set(crownSize, crownSize * 0.5, 1); crownGlow.position.y = pillarH + 0.6;
+      scene.add(crownGlow);
+    } else {
+      // Seed sprout: one small glowing seed waiting at the stub's tip.
+      const seed = new THREE.Sprite(track(new THREE.SpriteMaterial({ map: haloTex, color: 0xcffafe, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })));
+      seed.scale.set(2.6, 2.6, 1); seed.position.y = pillarH + 0.55;
+      seed.name = "seedSprout";
+      scene.add(seed);
     }
-    const branchGeo = track(new THREE.BufferGeometry());
-    branchGeo.setAttribute("position", new THREE.Float32BufferAttribute(branchPts, 3));
-    branchGeo.setAttribute("color", new THREE.Float32BufferAttribute(branchCols, 3));
-    const branchMat = track(new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false }));
-    scene.add(new THREE.LineSegments(branchGeo, branchMat));
-    // glowing tips
-    const tipGeo = track(new THREE.BufferGeometry());
-    tipGeo.setAttribute("position", new THREE.Float32BufferAttribute(tipPts.flatMap(p => [p.x, p.y, p.z]), 3));
-    const tipMat = track(new THREE.PointsMaterial({ map: haloTex, color: 0xbdf6ff, size: 0.85, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true }));
-    scene.add(new THREE.Points(tipGeo, tipMat));
 
+    /* Branches are NOT scenery: each one is grown by a real member below,
+       after member positions are known. A new world has none. */
+
+    const rand = rng(987654);
     /* ---------- Glowing paths converging on the sand ---------- */
-    const pathMat = track(new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false }));
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2 + rand() * 0.25;
-      const far = new THREE.Vector3(Math.cos(a) * (55 + rand() * 45), 0.12, Math.sin(a) * (55 + rand() * 45));
-      const mid = new THREE.Vector3(Math.cos(a + 0.35) * 22, 0.12, Math.sin(a + 0.35) * 22);
-      const curve = new THREE.QuadraticBezierCurve3(far, mid, new THREE.Vector3(0, 0.18, 0));
-      const g = track(new THREE.BufferGeometry().setFromPoints(curve.getPoints(42)));
+    const pathMat = track(new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
+    // Trails are earned too: 0 members = one faint ring, then a trail
+    // roughly per member, capped. Soft S-curves, not straight spokes.
+    const trailCount = memberCount === 0 ? 0 : Math.min(16, 2 + Math.ceil(memberCount * 0.7));
+    for (let i = 0; i < trailCount; i++) {
+      const a = (i / Math.max(1, trailCount)) * Math.PI * 2 + rand() * 0.5;
+      const bend = (rand() - 0.5) * 1.5;
+      const farR = 48 + rand() * 42;
+      const curve = new THREE.CubicBezierCurve3(
+        new THREE.Vector3(Math.cos(a) * farR, 0.12, Math.sin(a) * farR),
+        new THREE.Vector3(Math.cos(a + bend) * farR * 0.62, 0.12, Math.sin(a + bend) * farR * 0.62),
+        new THREE.Vector3(Math.cos(a - bend * 0.7) * 15, 0.14, Math.sin(a - bend * 0.7) * 15),
+        new THREE.Vector3(0, 0.18, 0),
+      );
+      const g = track(new THREE.BufferGeometry().setFromPoints(curve.getPoints(56)));
       scene.add(new THREE.Line(g, pathMat));
+    }
+    if (memberCount === 0) {
+      const ringPts = Array.from({ length: 73 }, (_, i) => {
+        const a = (i / 72) * Math.PI * 2;
+        return new THREE.Vector3(Math.cos(a) * 3.4, 0.14, Math.sin(a) * 3.4);
+      });
+      const ring = new THREE.Line(
+        track(new THREE.BufferGeometry().setFromPoints(ringPts)),
+        track(new THREE.LineBasicMaterial({ color: 0x9be9ff, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false })),
+      );
+      scene.add(ring);
     }
 
     /* ---------- Floating light motes + ground dust ---------- */
-    const moteCount = isMobile ? 260 : 520;
+    const moteCount = Math.round((isMobile ? 130 : 260) * (memberCount === 0 ? 0.35 : Math.min(2, 0.6 + memberCount * 0.07)));
     const motePos = new Float32Array(moteCount * 3); const moteSeed = new Float32Array(moteCount);
     for (let i = 0; i < moteCount; i++) {
       const r = 4 + rand() * 42, a = rand() * Math.PI * 2;
-      motePos[i * 3] = Math.cos(a) * r; motePos[i * 3 + 1] = rand() * 20; motePos[i * 3 + 2] = Math.sin(a) * r;
+      motePos[i * 3] = Math.cos(a) * r; motePos[i * 3 + 1] = rand() * (pillarH + 5); motePos[i * 3 + 2] = Math.sin(a) * r;
       moteSeed[i] = rand() * 100;
     }
     const moteGeo = track(new THREE.BufferGeometry());
@@ -329,14 +338,15 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
     };
 
     /* ---------- Family members as glowing orbs ---------- */
-    const maxGen = placed.reduce((m, p) => Math.max(m, p.generation), 0);
+    const maxGen = maxGen0;
     const maxAbsX = Math.max(1, ...placed.map(p => Math.abs(p.x)));
     const posOf = new Map<string, THREE.Vector3>();
+    const genDrop = Math.min(3.1, Math.max(1.7, (pillarH - 3.4) / Math.max(1, maxGen + 0.4)));
     for (const p of placed) {
       const t = p.x / maxAbsX;                       // -1..1 across the family
       const angle = t * 1.12;                        // spread around the pillar (front arc)
       const radius = 2.4 + p.generation * 2.55 + Math.abs(t) * 2.6;
-      const y = 14.6 - p.generation * Math.min(3.4, 11 / Math.max(1, maxGen + 0.6));
+      const y = Math.max(2.6, pillarH + 0.9 - p.generation * genDrop);
       posOf.set(p.id, new THREE.Vector3(Math.sin(angle) * radius * 1.55, y, Math.cos(angle) * radius - radius * 0.55));
     }
     interface NodeObj { id: string; group: THREE.Group; orb: THREE.Mesh; halo: THREE.Sprite; baseY: number; phase: number; mats: THREE.Material[] }
@@ -357,12 +367,42 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
       label.position.y = -1.55; track(label.material.map!); track(label.material);
       group.add(halo, orb, face, label);
       scene.add(group);
-      nodes.push({ id: p.id, group, orb, halo, baseY: pos.y, phase: rand() * Math.PI * 2, mats: [orbMat, haloMat, face.material, label.material] });
+      nodes.push({ id: p.id, group, orb, halo, baseY: pos.y, phase: (seedOf(p.id) % 628) / 100, mats: [orbMat, haloMat, face.material, label.material] });
     }
-    // Relationship light-lines + travelling pulses
+    /* ---------- Earned branches: one main branch per member ----------
+       Root ancestor grows from the pillar top; a child from their primary
+       parent; a spouse from their partner. Nobody, no branch. */
+    const parentsOf = new Map<string, string[]>();
+    const spousesOf = new Map<string, string[]>();
+    for (const r of rels) {
+      if (r.type === "PARENT") parentsOf.set(r.toPersonId, [...(parentsOf.get(r.toPersonId) ?? []), r.fromPersonId]);
+      else {
+        spousesOf.set(r.fromPersonId, [...(spousesOf.get(r.fromPersonId) ?? []), r.toPersonId]);
+        spousesOf.set(r.toPersonId, [...(spousesOf.get(r.toPersonId) ?? []), r.fromPersonId]);
+      }
+    }
+    const placedOrder = new Map(placed.map((q, i) => [q.id, i]));
+    const growthFrom = new Map<string, string | null>(); // null = pillar
+    const growthKind = new Map<string, "root" | "child" | "spouse">();
+    const byGrowth = [...placed].sort((a, b) => a.generation - b.generation || (placedOrder.get(a.id)! - placedOrder.get(b.id)!));
+    for (const q of byGrowth) {
+      const parents = (parentsOf.get(q.id) ?? []).filter(id => posOf.has(id))
+        .sort((a, b) => placedOrder.get(a)! - placedOrder.get(b)!);
+      const grownSpouse = (spousesOf.get(q.id) ?? []).find(id => growthFrom.has(id));
+      if (parents.length) { growthFrom.set(q.id, parents[0]); growthKind.set(q.id, "child"); }
+      else if (grownSpouse) { growthFrom.set(q.id, grownSpouse); growthKind.set(q.id, "spouse"); }
+      else { growthFrom.set(q.id, null); growthKind.set(q.id, "root"); }
+    }
+    const isGrowthEdge = (r: RelEdge) =>
+      (r.type === "PARENT" && growthFrom.get(r.toPersonId) === r.fromPersonId) ||
+      (r.type === "SPOUSE" && (growthFrom.get(r.toPersonId) === r.fromPersonId || growthFrom.get(r.fromPersonId) === r.toPersonId));
+
+    // Secondary relationship lines only (e.g. second parent) + pulses.
+    // The primary link is the member's grown branch itself, drawn below.
     interface Link { curve: THREE.QuadraticBezierCurve3; mat: THREE.LineBasicMaterial; a: string; b: string }
     const links: Link[] = [];
     for (const r of rels) {
+      if (isGrowthEdge(r)) continue;
       const a = posOf.get(r.fromPersonId), b = posOf.get(r.toPersonId);
       if (!a || !b) continue;
       const spouse = r.type === "SPOUSE";
@@ -376,9 +416,112 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
     }
     const pulseGeo = track(new THREE.BufferGeometry());
     const pulsePos = new Float32Array(Math.max(1, links.length) * 3);
+    for (let i = 0; i < pulsePos.length; i += 3) pulsePos[i + 1] = -50;
     pulseGeo.setAttribute("position", new THREE.BufferAttribute(pulsePos, 3));
     const pulseMat = track(new THREE.PointsMaterial({ map: haloTex, color: 0xffffff, size: 0.75, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
     scene.add(new THREE.Points(pulseGeo, pulseMat));
+
+    interface BranchAnim {
+      personId: string; curve: THREE.CatmullRomCurve3;
+      geo: THREE.BufferGeometry; indexCount: number;
+      start: number; duration: number; tip: THREE.Sprite;
+      twigMats: THREE.Material[]; appearAt: number; mat: THREE.MeshBasicMaterial;
+    }
+    const branchAnims: BranchAnim[] = [];
+    const appearAtOf = new Map<string, number>();
+    const twigsPerMember = memberCount < 3 ? 1 : memberCount < 10 ? 2 : memberCount < 30 ? 3 : 4;
+    const twigDepth = memberCount >= 12 ? 2 : 1;
+    const genCounters = new Map<number, number>();
+    for (const q of byGrowth) {
+      const end = posOf.get(q.id)!;
+      const fromId = growthFrom.get(q.id);
+      const kind = growthKind.get(q.id)!;
+      const startPt = fromId ? posOf.get(fromId)! : new THREE.Vector3(0, pillarH, 0);
+      const r = rng(seedOf(q.id));
+      // Lightning-ish path: bowed curve with seeded jitter, stable per member.
+      const pts: THREE.Vector3[] = [];
+      const STEPS = 7;
+      for (let i = 0; i <= STEPS; i++) {
+        const t = i / STEPS;
+        const pt = startPt.clone().lerp(end, t);
+        pt.y += Math.sin(t * Math.PI) * (kind === "spouse" ? 0.55 : 1.05);
+        if (i > 0 && i < STEPS) {
+          const j = Math.sin(t * Math.PI) * 0.34;
+          pt.x += (r() - 0.5) * j; pt.y += (r() - 0.5) * j * 0.7; pt.z += (r() - 0.5) * j;
+        }
+        pts.push(pt);
+      }
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const radius = Math.max(0.045, 0.13 - q.generation * 0.018);
+      const geo = track(new THREE.TubeGeometry(curve, 40, radius, 5, false));
+      const color = kind === "spouse" ? 0xf9a8d4 : q.generation === 0 ? 0xeaffff : 0x7fe3f2;
+      const mat = track(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+      const mesh = new THREE.Mesh(geo, mat);
+      scene.add(mesh);
+      const idxInGen = genCounters.get(q.generation) ?? 0;
+      genCounters.set(q.generation, idxInGen + 1);
+      const start = reduced ? 0 : 0.25 + q.generation * 0.55 + idxInGen * 0.16;
+      const duration = reduced ? 0.001 : 0.95;
+      const tip = new THREE.Sprite(track(new THREE.SpriteMaterial({ map: haloTex, color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })));
+      tip.scale.set(1.7, 1.7, 1);
+      scene.add(tip);
+
+      // Decorative twiglets sprout ONLY from this member's own branch;
+      // count/depth scale with family size, so small trees stay young.
+      const twigMats: THREE.Material[] = [];
+      if (memberCount > 1) {
+        const twigPts: number[] = []; const tipPts: number[] = [];
+        const sprout = (from: THREE.Vector3, dir: THREE.Vector3, len: number, depth: number) => {
+          let cur = from.clone(); const d = dir.clone();
+          for (let i = 0; i < 3; i++) {
+            d.x += (r() - 0.5) * 0.6; d.z += (r() - 0.5) * 0.6; d.y += (r() - 0.35) * 0.35;
+            d.normalize();
+            const next = cur.clone().addScaledVector(d, len / 3);
+            twigPts.push(cur.x, cur.y, cur.z, next.x, next.y, next.z);
+            cur = next;
+          }
+          if (depth <= 0) { tipPts.push(cur.x, cur.y, cur.z); return; }
+          for (let i = 0; i < 2; i++) {
+            const nd = d.clone();
+            nd.x += (r() - 0.5) * 1.1; nd.z += (r() - 0.5) * 1.1; nd.y += (r() - 0.5) * 0.5;
+            sprout(cur, nd.normalize(), len * 0.62, depth - 1);
+          }
+        };
+        for (let i = 0; i < twigsPerMember; i++) {
+          const t = 0.4 + r() * 0.55;
+          const at = curve.getPoint(t);
+          const out = at.clone().setY(0).normalize();
+          if (out.lengthSq() < 0.01) out.set(r() - 0.5, 0, r() - 0.5).normalize();
+          const dir = out.multiplyScalar(0.8).add(new THREE.Vector3((r() - 0.5) * 0.7, 0.75 + r() * 0.5, (r() - 0.5) * 0.7)).normalize();
+          sprout(at, dir, (0.85 + r() * 0.8) * (memberCount >= 30 ? 1.5 : 1), twigDepth - 1);
+        }
+        const twigGeo = track(new THREE.BufferGeometry());
+        twigGeo.setAttribute("position", new THREE.Float32BufferAttribute(twigPts, 3));
+        const twigMat = track(new THREE.LineBasicMaterial({ color: 0x9be9ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+        scene.add(new THREE.LineSegments(twigGeo, twigMat));
+        twigMats.push(twigMat);
+        if (tipPts.length) {
+          const tipGeo = track(new THREE.BufferGeometry());
+          tipGeo.setAttribute("position", new THREE.Float32BufferAttribute(tipPts, 3));
+          const tipMat = track(new THREE.PointsMaterial({ map: haloTex, color: 0xbdf6ff, size: 0.55, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+          scene.add(new THREE.Points(tipGeo, tipMat));
+          twigMats.push(tipMat);
+        }
+      }
+      const appearAt = start + duration * 0.82;
+      appearAtOf.set(q.id, appearAt);
+      branchAnims.push({
+        personId: q.id, curve, geo, indexCount: geo.index?.count ?? 0,
+        start, duration, tip, twigMats, appearAt, mat,
+      });
+    }
+    // Branch pulses: one travelling light per grown branch.
+    const branchPulseGeo = track(new THREE.BufferGeometry());
+    const branchPulsePos = new Float32Array(Math.max(1, branchAnims.length) * 3);
+    for (let i = 0; i < branchPulsePos.length; i += 3) branchPulsePos[i + 1] = -50;
+    branchPulseGeo.setAttribute("position", new THREE.BufferAttribute(branchPulsePos, 3));
+    scene.add(new THREE.Points(branchPulseGeo,
+      track(new THREE.PointsMaterial({ map: haloTex, color: 0xffffff, size: 0.7, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }))));
 
     /* ---------- Interaction: hover, tap, sand waves ---------- */
     const ray = new THREE.Raycaster();
@@ -481,10 +624,38 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
       sandMat.uniforms.uTime.value = t;
       pillarMat.uniforms.uTime.value = t;
       pillarMat.uniforms.uBoost.value = 1 + Math.sin(t * 0.9) * 0.14;
-      branchMat.opacity = 0.62 + Math.sin(t * 1.7) * 0.18;
-      tipMat.opacity = 0.7 + Math.sin(t * 2.3) * 0.25;
-      pathMat.opacity = 0.3 + Math.sin(t * 1.3) * 0.14;
-      rootGlow.material.opacity = 0.85 + Math.sin(t * 1.4) * 0.12;
+      pathMat.opacity = 0.17 + Math.sin(t * 1.3) * 0.07;
+      rootGlow.material.opacity = (0.5 * glowScale + 0.1) + Math.sin(t * 1.4) * 0.05;
+      const seed = scene.getObjectByName("seedSprout") as THREE.Sprite | undefined;
+      if (seed) {
+        const breathe = reduced ? 1 : 1 + Math.sin(t * 1.8) * 0.16;
+        seed.scale.set(2.6 * breathe, 2.6 * breathe, 1);
+        seed.position.y = pillarH + 0.55 + (reduced ? 0 : Math.sin(t * 1.1) * 0.12);
+      }
+      // Branches grow in, staggered by generation; tip light leads growth,
+      // twiglets fade in only after their member's branch has arrived.
+      branchAnims.forEach((b, i) => {
+        const raw = reduced ? 1 : THREE.MathUtils.clamp((t - b.start) / b.duration, 0, 1);
+        const eased = 1 - Math.pow(1 - raw, 3);
+        if (b.indexCount) b.geo.setDrawRange(0, Math.floor(eased * b.indexCount / 3) * 3);
+        const dimBranch = stateRef.current.dimmed.has(b.personId);
+        b.mat.opacity = THREE.MathUtils.lerp(b.mat.opacity, dimBranch ? 0.07 : 0.82, 0.12);
+        b.tip.material.opacity = raw > 0 && raw < 1 ? 0.95 : 0;
+        if (raw > 0 && raw < 1) b.curve.getPoint(Math.max(0.001, eased), b.tip.position);
+        for (const m of b.twigMats) {
+          const mm = m as THREE.Material & { opacity: number };
+          const target = raw >= 1 ? (dimBranch ? 0.06 : 0.5) : 0;
+          mm.opacity = THREE.MathUtils.lerp(mm.opacity, target, 0.08);
+        }
+        if (raw >= 1 && !dimBranch) {
+          const u = reduced ? 0.5 : (t * 0.14 + i * 0.31) % 1;
+          b.curve.getPoint(u, tmp);
+          branchPulsePos[i * 3] = tmp.x; branchPulsePos[i * 3 + 1] = tmp.y; branchPulsePos[i * 3 + 2] = tmp.z;
+        } else {
+          branchPulsePos[i * 3 + 1] = -50;
+        }
+      });
+      (branchPulseGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
 
       // motes drift
       const mp = moteGeo.attributes.position as THREE.BufferAttribute;
@@ -510,6 +681,9 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
       const { selectedId: sel, dimmed: dim } = stateRef.current;
       for (const n of nodes) {
         n.group.position.y = n.baseY + (reduced ? 0 : Math.sin(t * 0.9 + n.phase) * 0.16);
+        const appear = reduced ? 1 : THREE.MathUtils.clamp((t - (appearAtOf.get(n.id) ?? 0)) / 0.55, 0, 1);
+        const back = appear <= 0 ? 0.0001 : 1 + 2.2 * Math.pow(appear - 1, 3) + 1.2 * Math.pow(appear - 1, 2);
+        n.group.scale.setScalar(Math.max(0.0001, back));
         const isSel = sel === n.id, isHover = hovered === n.id;
         const target = isSel ? 1.32 + Math.sin(t * 3.2) * 0.07 : isHover ? 1.18 : 1;
         const s = THREE.MathUtils.lerp(n.orb.scale.x, target, 0.14);
@@ -573,6 +747,17 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
           <div className="animate-pulse text-center">
             <div className="text-4xl">🌌</div>
             <p className="mt-2 text-sm text-cyan-100/80">Entering the World of Paths…</p>
+          </div>
+        </div>
+      )}
+      {placed.length === 0 && ready && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-16 z-10 flex justify-center px-4">
+          <div className="max-w-sm rounded-2xl border border-cyan-200/25 bg-[#04101f]/70 px-5 py-4 text-center backdrop-blur">
+            <div className="text-2xl">🌱</div>
+            <p className="mt-1 font-serif text-lg font-bold text-cyan-50">Plant your first ancestor</p>
+            <p className="mt-1 text-sm text-cyan-100/75">
+              This world is only a seed. Add the first ancestor in the panel and watch the first branch of light grow.
+            </p>
           </div>
         </div>
       )}
