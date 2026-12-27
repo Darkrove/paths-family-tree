@@ -94,9 +94,9 @@ export function TiltCard({ children, className = "" }: { children: ReactNode; cl
   return (
     <div ref={ref} onMouseMove={onMove} onMouseLeave={reset}
       className={cn("group relative h-full overflow-hidden rounded-2xl border border-border/70 bg-card/70 backdrop-blur transition-transform duration-200 ease-out", className)}>
-      <div aria-hidden className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+      <div aria-hidden className="pointer-events-none absolute inset-0 z-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
         style={{ background: "radial-gradient(420px circle at var(--mx,50%) var(--my,50%), rgba(219,185,110,0.16), transparent 65%)" }} />
-      {children}
+      <div className="relative z-10 h-full">{children}</div>
     </div>
   );
 }

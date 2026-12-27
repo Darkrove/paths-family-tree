@@ -31,7 +31,7 @@ export function CreateTreeForm() {
           });
         }}
       >
-        <div className="grid gap-2"><Label htmlFor="name">Tree name *</Label><Input id="name" name="name" required placeholder="e.g. The Shaikh Family Paths" /></div>
+        <div className="grid gap-2"><Label htmlFor="name">Tree name *</Label><Input id="name" name="name" required placeholder="e.g. The Shaikh Family Tree" /></div>
         <div className="grid gap-2"><Label htmlFor="founder">First ancestor (optional)</Label><Input id="founder" name="founder" placeholder="e.g. Grandfather's name" /></div>
         <div className="grid gap-2"><Label htmlFor="description">Description</Label><Textarea id="description" name="description" placeholder="Our family's journey…" /></div>
         <Button type="submit" className="w-full">🌳 Plant this tree</Button>

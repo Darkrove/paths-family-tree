@@ -14,7 +14,7 @@ export default async function LoginPage({ searchParams }: { searchParams: { call
         <Card className="w-full">
           <CardHeader className="text-center">
             <div className="text-4xl" aria-hidden>🌌</div>
-            <CardTitle>Enter the Paths</CardTitle>
+            <CardTitle>Enter World of Paths</CardTitle>
             <CardDescription>Sign in to create your family tree, or to open a tree shared with you.</CardDescription>
           </CardHeader>
           <CardContent>

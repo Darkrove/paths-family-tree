@@ -60,7 +60,7 @@ export function SharePanel({ treeId, access, myRole, currentUserId }: {
               </Button>
             </div>
             <a className="text-sm text-sand-300 underline" target="_blank" rel="noreferrer"
-              href={`https://wa.me/?text=${encodeURIComponent(`🌌 Join our family tree on The Paths: ${link}`)}`}>
+              href={`https://wa.me/?text=${encodeURIComponent(`🌌 Join our family tree on World of Paths: ${link}`)}`}>
               💬 Share on WhatsApp
             </a>
           </div>

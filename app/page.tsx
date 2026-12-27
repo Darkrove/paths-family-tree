@@ -20,7 +20,7 @@ const roles = [
   { emoji: "👀", title: "Viewer", text: "Can explore the whole tree and read every member's story — but change nothing.", glow: "hover:shadow-[0_0_50px_-10px_rgba(167,139,250,.55)]" },
 ];
 const features = [
-  { emoji: "🌌", title: "A living realm", text: "Your tree floats in the Paths — sand, stars and aurora, branches of pure light.", span: "sm:col-span-2" },
+  { emoji: "🌌", title: "A living realm", text: "Your tree floats in World of Paths — sand, stars and aurora, branches of pure light.", span: "sm:col-span-2" },
   { emoji: "🔍", title: "Find anyone", text: "Search a name and fly straight to their branch.", span: "" },
   { emoji: "🧬", title: "Generations", text: "Rings of light for every generation, from trunk to newest leaf.", span: "" },
   { emoji: "🔐", title: "Private by default", text: "Only invited family can enter your world. Public stats show totals only — never names.", span: "sm:col-span-2" },
@@ -33,7 +33,7 @@ const faqs = [
   { q: "Can family members edit?", a: "Only if you allow it. Invite as Viewer for look-only access, or Editor to let them add members. Admins can change roles anytime." },
   { q: "What do I need to start?", a: "Just a Google account. Sign in, create your world, and start with your grandparents at the trunk." },
 ];
-const marquee = ["Generation I ✦", "Generation II ✦", "Generation III ✦", "Generation IV ✦", "Ancestors ✦", "Branches of light ✦", "Your world of Paths ✦", "Every family is a tree ✦"];
+const marquee = ["Generation I ✦", "Generation II ✦", "Generation III ✦", "Generation IV ✦", "Ancestors ✦", "Branches of light ✦", "Your World of Paths ✦", "Every family is a tree ✦"];
 
 export default async function HomePage() {
   const [stats, session] = await Promise.all([getPublicStats(), auth().catch(() => null)]);
@@ -47,12 +47,12 @@ export default async function HomePage() {
         <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-background to-transparent" />
         <div className="relative mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center px-4 pb-24 pt-16 text-center">
           <Reveal>
-            <Badge className="glass text-sand-100">🌌 Your family, as a world of Paths</Badge>
+            <Badge className="glass text-sand-100">🌌 Your family, as a World of Paths</Badge>
           </Reveal>
           <Reveal delay={120}>
             <h1 className="text-glow mt-6 max-w-4xl font-serif text-5xl font-bold leading-[1.05] sm:text-7xl">
               Every family is a{" "}
-              <ScrambleWords words={["tree of light.", "world of Paths.", "branching story."]}
+              <ScrambleWords words={["tree of light.", "World of Paths.", "branching story."]}
                 className="animate-shimmer bg-gradient-to-r from-sand-200 via-amber-100 to-sand-400 bg-clip-text text-transparent" />
               <br />Grow yours.
             </h1>
@@ -94,7 +94,7 @@ export default async function HomePage() {
           {[
             { value: stats.trees, label: "🌳 Family trees created" },
             { value: stats.members, label: "✨ Members across all trees" },
-            { value: stats.people, label: "🧑‍🤝‍🧑 People growing their Paths" },
+            { value: stats.people, label: "🧑‍🤝‍🧑 People growing their worlds" },
           ].map((s, i) => (
             <Reveal key={s.label} delay={i * 130}>
               <TiltCard className="text-center hover:shadow-[0_0_50px_-12px_rgba(219,185,110,.6)]">
@@ -140,7 +140,7 @@ export default async function HomePage() {
               <TiltCard>
                 <div className="p-6">
                   <div className="flex items-center gap-3">
-                    <span className="glass flex h-12 w-12 items-center justify-center rounded-2xl text-2xl">{s.emoji}</span>
+                    <span className="glass flex h-12 w-12 items-center justify-center rounded-2xl text-2xl opacity-100 transition-transform duration-300 group-hover:scale-110">{s.emoji}</span>
                     <span className="font-serif text-4xl font-bold text-sand-300/50">0{i + 1}</span>
                   </div>
                   <h3 className="mt-4 font-serif text-xl font-bold">{s.title}</h3>
@@ -164,7 +164,7 @@ export default async function HomePage() {
             <Reveal key={r.title} delay={i * 130}>
               <TiltCard className={r.glow}>
                 <div className="p-6 text-center">
-                  <div className="text-4xl">{r.emoji}</div>
+                  <div className="text-4xl opacity-100 transition-transform duration-300 group-hover:scale-110">{r.emoji}</div>
                   <h3 className="mt-3 font-serif text-xl font-bold">{r.title}</h3>
                   <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{r.text}</p>
                 </div>
@@ -182,7 +182,7 @@ export default async function HomePage() {
             <Reveal key={f.title} delay={(i % 3) * 120} className={f.span}>
               <TiltCard className="hover:shadow-[0_0_44px_-14px_rgba(45,212,191,.55)]">
                 <div className="p-6">
-                  <div className="text-3xl transition-transform duration-300 group-hover:scale-125">{f.emoji}</div>
+                  <div className="w-fit text-3xl opacity-100 transition-transform duration-300 group-hover:scale-125">{f.emoji}</div>
                   <h3 className="mt-3 font-serif text-lg font-bold">{f.title}</h3>
                   <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{f.text}</p>
                 </div>
@@ -203,7 +203,7 @@ export default async function HomePage() {
           <div className="animate-spin-slow mx-auto w-fit text-5xl" aria-hidden>✦</div>
           <h2 className="text-glow relative mt-5 font-serif text-4xl font-bold sm:text-5xl">Your ancestors are waiting<br />at the <span className="text-sand-300">trunk of light.</span></h2>
           <div className="relative mt-9">
-            <Magnetic><Link href={ctaHref}><Button size="lg" className="shadow-[0_0_40px_-6px_rgba(219,185,110,.85)]">🌌 Start your world of Paths</Button></Link></Magnetic>
+            <Magnetic><Link href={ctaHref}><Button size="lg" className="shadow-[0_0_40px_-6px_rgba(219,185,110,.85)]">🌌 Start your World of Paths</Button></Link></Magnetic>
           </div>
         </Reveal>
       </section>

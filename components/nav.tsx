@@ -9,7 +9,7 @@ export async function Nav() {
       <div className="mx-auto flex h-16 w-full max-w-6xl min-w-0 items-center gap-3 px-4">
         <Link href="/" className="flex min-w-0 items-center gap-2 font-serif text-lg font-bold">
           <span aria-hidden className="text-2xl">🌌</span>
-          <span className="truncate">The Paths <span className="hidden text-sand-300 sm:inline">— Family Tree</span></span>
+          <span className="truncate">World of Paths <span className="hidden text-sand-300 lg:inline">— Family Tree</span></span>
         </Link>
         <nav className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
           <Link href="/#how" className="hidden rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground md:block">How it works</Link>
