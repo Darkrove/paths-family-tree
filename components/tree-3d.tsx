@@ -93,18 +93,23 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
       : Math.min(19, 4.8 + 2.6 * Math.log2(memberCount + 1) + Math.min(2.4, maxGen0 * 0.6));
     const glowScale = memberCount === 0 ? 0.32 : Math.min(1, 0.45 + memberCount * 0.035);
 
+    // Upward canopy: roots sit at the pillar crown, every next generation
+    // rises higher and spreads wider, like a lightning tree into the sky.
+    const crownY = pillarH;
+    const genRise = maxGen0 <= 1 ? 3.3 : maxGen0 === 2 ? 3.0 : maxGen0 === 3 ? 2.7 : 2.4;
+    const canopyTop = memberCount === 0 ? pillarH + 1 : crownY + 1.1 + maxGen0 * genRise;
     const scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2(0x06182c, 0.010);
     const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 700);
-    const targetY = memberCount === 0 ? 2.2 : pillarH * 0.52;
-    const HOME = new THREE.Vector3(0, targetY + 2.4, memberCount === 0 ? 25 : Math.min(38, 23 + pillarH * 0.62));
+    const targetY = memberCount === 0 ? 2.2 : canopyTop * 0.52;
+    const HOME = new THREE.Vector3(0, targetY + 3.2, memberCount === 0 ? 25 : Math.min(52, 25 + canopyTop * 0.72) + (isMobile ? 9 : 0));
     const TARGET = new THREE.Vector3(0, targetY, 0);
     camera.position.copy(HOME);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.copy(TARGET);
     controls.enableDamping = true; controls.dampingFactor = 0.06;
-    controls.minDistance = 8; controls.maxDistance = 70;
+    controls.minDistance = 8; controls.maxDistance = 90;
     controls.maxPolarAngle = Math.PI * 0.54; controls.minPolarAngle = Math.PI * 0.12;
     controls.enablePan = true; controls.panSpeed = 0.6;
     controls.autoRotate = !reduced; controls.autoRotateSpeed = 0.35;
@@ -257,7 +262,7 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
     if (memberCount > 0) {
       const crownGlow = new THREE.Sprite(track(new THREE.SpriteMaterial({ map: haloTex, transparent: true, opacity: 0.34 * glowScale, blending: THREE.AdditiveBlending, depthWrite: false })));
       const crownSize = Math.min(20, 8 + memberCount * 0.5);
-      crownGlow.scale.set(crownSize, crownSize * 0.5, 1); crownGlow.position.y = pillarH + 0.6;
+      crownGlow.scale.set(crownSize, crownSize * 0.5, 1); crownGlow.position.y = crownY + 1.2;
       scene.add(crownGlow);
     } else {
       // Seed sprout: one small glowing seed waiting at the stub's tip.
@@ -306,7 +311,7 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
     const motePos = new Float32Array(moteCount * 3); const moteSeed = new Float32Array(moteCount);
     for (let i = 0; i < moteCount; i++) {
       const r = 4 + rand() * 42, a = rand() * Math.PI * 2;
-      motePos[i * 3] = Math.cos(a) * r; motePos[i * 3 + 1] = rand() * (pillarH + 5); motePos[i * 3 + 2] = Math.sin(a) * r;
+      motePos[i * 3] = Math.cos(a) * r; motePos[i * 3 + 1] = rand() * (canopyTop + 5); motePos[i * 3 + 2] = Math.sin(a) * r;
       moteSeed[i] = rand() * 100;
     }
     const moteGeo = track(new THREE.BufferGeometry());
@@ -338,16 +343,17 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
     };
 
     /* ---------- Family members as glowing orbs ---------- */
-    const maxGen = maxGen0;
     const maxAbsX = Math.max(1, ...placed.map(p => Math.abs(p.x)));
     const posOf = new Map<string, THREE.Vector3>();
-    const genDrop = Math.min(3.1, Math.max(1.7, (pillarH - 3.4) / Math.max(1, maxGen + 0.4)));
     for (const p of placed) {
       const t = p.x / maxAbsX;                       // -1..1 across the family
-      const angle = t * 1.12;                        // spread around the pillar (front arc)
-      const radius = 2.4 + p.generation * 2.55 + Math.abs(t) * 2.6;
-      const y = Math.max(2.6, pillarH + 0.9 - p.generation * genDrop);
-      posOf.set(p.id, new THREE.Vector3(Math.sin(angle) * radius * 1.55, y, Math.cos(angle) * radius - radius * 0.55));
+      // Canopy widens as it rises: higher generations spread on a wider arc.
+      const angle = t * (0.98 + p.generation * 0.16);
+      const radius = 2.0 + p.generation * 3.1 + Math.abs(t) * (1.0 + p.generation * 0.9);
+      // Roots at the crown; children ABOVE parents, tips reaching skyward.
+      // Spouses share a generation, so they sit side by side at one height.
+      const y = crownY + 1.1 + p.generation * genRise;
+      posOf.set(p.id, new THREE.Vector3(Math.sin(angle) * radius * 1.38, y, Math.cos(angle) * radius - radius * 0.68));
     }
     interface NodeObj { id: string; group: THREE.Group; orb: THREE.Mesh; halo: THREE.Sprite; baseY: number; phase: number; mats: THREE.Material[] }
     const nodes: NodeObj[] = [];
@@ -364,7 +370,7 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
       const face = initialsSprite(p.name); track(face.material.map!); track(face.material);
       const sub = p.birthYear || p.deathYear ? `${p.birthYear ?? "?"} – ${p.deathYear ?? "present"}` : "";
       const label = labelSprite(p.name, sub, GEN_COLORS[p.generation % GEN_COLORS.length]);
-      label.position.y = -1.55; track(label.material.map!); track(label.material);
+      label.position.set(Math.sign(pos.x) * 0.55, -1.55, 0); track(label.material.map!); track(label.material);
       group.add(halo, orb, face, label);
       scene.add(group);
       nodes.push({ id: p.id, group, orb, halo, baseY: pos.y, phase: (seedOf(p.id) % 628) / 100, mats: [orbMat, haloMat, face.material, label.material] });
@@ -407,7 +413,7 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
       if (!a || !b) continue;
       const spouse = r.type === "SPOUSE";
       const mid = a.clone().add(b).multiplyScalar(0.5);
-      mid.y += spouse ? 0.9 : 1.4; mid.z += 0.6;
+      mid.y += spouse ? 0.7 : 1.8; mid.z += 0.6;
       const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
       const mat = track(new THREE.LineBasicMaterial({ color: spouse ? 0xf9a8d4 : 0x9be9ff, transparent: true, opacity: spouse ? 0.85 : 0.7, blending: THREE.AdditiveBlending, depthWrite: false }));
       const g = track(new THREE.BufferGeometry().setFromPoints(curve.getPoints(36)));
@@ -436,7 +442,7 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
       const end = posOf.get(q.id)!;
       const fromId = growthFrom.get(q.id);
       const kind = growthKind.get(q.id)!;
-      const startPt = fromId ? posOf.get(fromId)! : new THREE.Vector3(0, pillarH, 0);
+      const startPt = fromId ? posOf.get(fromId)! : new THREE.Vector3(0, crownY, 0);
       const r = rng(seedOf(q.id));
       // Lightning-ish path: bowed curve with seeded jitter, stable per member.
       const pts: THREE.Vector3[] = [];
@@ -444,7 +450,9 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
       for (let i = 0; i <= STEPS; i++) {
         const t = i / STEPS;
         const pt = startPt.clone().lerp(end, t);
-        pt.y += Math.sin(t * Math.PI) * (kind === "spouse" ? 0.55 : 1.05);
+        // Arc upward like lightning reaching for the sky; ease the rise so
+        // the tip arrives pointing up, never drooping like a chandelier.
+        pt.y += Math.sin(t * Math.PI) * (kind === "spouse" ? 0.5 : 1.25) + t * t * (kind === "spouse" ? 0 : 0.35);
         if (i > 0 && i < STEPS) {
           const j = Math.sin(t * Math.PI) * 0.34;
           pt.x += (r() - 0.5) * j; pt.y += (r() - 0.5) * j * 0.7; pt.z += (r() - 0.5) * j;
@@ -474,7 +482,7 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
         const sprout = (from: THREE.Vector3, dir: THREE.Vector3, len: number, depth: number) => {
           let cur = from.clone(); const d = dir.clone();
           for (let i = 0; i < 3; i++) {
-            d.x += (r() - 0.5) * 0.6; d.z += (r() - 0.5) * 0.6; d.y += (r() - 0.35) * 0.35;
+            d.x += (r() - 0.5) * 0.6; d.z += (r() - 0.5) * 0.6; d.y += (r() - 0.15) * 0.45;
             d.normalize();
             const next = cur.clone().addScaledVector(d, len / 3);
             twigPts.push(cur.x, cur.y, cur.z, next.x, next.y, next.z);
@@ -492,7 +500,7 @@ const Tree3D = forwardRef<Tree3DHandle, Props>(function Tree3D({ placed, rels, s
           const at = curve.getPoint(t);
           const out = at.clone().setY(0).normalize();
           if (out.lengthSq() < 0.01) out.set(r() - 0.5, 0, r() - 0.5).normalize();
-          const dir = out.multiplyScalar(0.8).add(new THREE.Vector3((r() - 0.5) * 0.7, 0.75 + r() * 0.5, (r() - 0.5) * 0.7)).normalize();
+          const dir = out.multiplyScalar(0.75).add(new THREE.Vector3((r() - 0.5) * 0.7, 1.05 + r() * 0.6, (r() - 0.5) * 0.7)).normalize();
           sprout(at, dir, (0.85 + r() * 0.8) * (memberCount >= 30 ? 1.5 : 1), twigDepth - 1);
         }
         const twigGeo = track(new THREE.BufferGeometry());

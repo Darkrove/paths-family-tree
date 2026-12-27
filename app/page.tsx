@@ -113,10 +113,10 @@ export default async function HomePage() {
       <section id="demo" className="mx-auto w-full max-w-6xl scroll-mt-20 px-4 py-10">
         <Reveal>
           <h2 className="text-center font-serif text-3xl font-bold sm:text-4xl">Watch a family <span className="text-sand-300">branch into light</span></h2>
-          <p className="mx-auto mt-3 max-w-2xl text-center text-muted-foreground">A sample tree growing generation by generation. Hover or tap a glowing node — in your world, every node is someone you love.</p>
+          <p className="mx-auto mt-3 max-w-2xl text-center text-muted-foreground">The actual 3D world from inside the app, growing a sample family into the sky. Drag, zoom and tap a glowing member — in your world, every orb is someone you love.</p>
         </Reveal>
         <Reveal delay={150}>
-          <div className="glass relative mx-auto mt-10 max-w-3xl rounded-3xl p-4 shadow-[0_0_80px_-20px_rgba(219,185,110,.45)] sm:p-6">
+          <div className="glass relative mx-auto mt-10 max-w-5xl rounded-3xl p-3 shadow-[0_0_80px_-20px_rgba(219,185,110,.45)] sm:p-6">
             <MiniTree />
             <div className="mt-5 text-center">
               <Magnetic><Link href={ctaHref}><Button size="lg">{ctaLabel}</Button></Link></Magnetic>
